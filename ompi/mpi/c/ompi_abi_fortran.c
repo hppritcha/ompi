@@ -608,14 +608,19 @@ OMPI_HIDDEN int ompi_abi_set_fortran_info(ompi_info_t *info)
      * Remember the info the user supplied so a subsequent
      * MPI_Abi_get_fortran_info can return it.  ompi_info_dup() copies into
      * a caller-allocated object, so allocate it first.
+     *
+     * Build the copy in a local and publish it only once it is complete:
+     * ompi_info_free() leaves MPI_INFO_NULL (not NULL) behind, so freeing
+     * the global directly on an error path would make a later
+     * MPI_Abi_get_fortran_info dup a freed object.
      */
-    abi_fortran_info_from_user = ompi_info_allocate();
-    if (NULL == abi_fortran_info_from_user) {
+    ompi_info_t *stored = ompi_info_allocate();
+    if (NULL == stored) {
         return MPI_ERR_NO_MEM;
     }
-    ret = ompi_info_dup(info, &abi_fortran_info_from_user);
+    ret = ompi_info_dup(info, &stored);
     if (MPI_SUCCESS != ret) {
-        ompi_info_free(&abi_fortran_info_from_user);
+        ompi_info_free(&stored);
         return ompi_abi_fortran_mpi_err(ret);
     }
 
@@ -630,15 +635,14 @@ OMPI_HIDDEN int ompi_abi_set_fortran_info(ompi_info_t *info)
         if (!optional_unrealizable[i]) {
             continue;
         }
-        ret = ompi_info_set(abi_fortran_info_from_user, optionals[i].key, "false");
+        ret = ompi_info_set(stored, optionals[i].key, "false");
         if (OMPI_SUCCESS != ret) {
-            /* ompi_info_free() leaves MPI_INFO_NULL, which is not NULL */
-            ompi_info_free(&abi_fortran_info_from_user);
-            abi_fortran_info_from_user = NULL;
+            ompi_info_free(&stored);
             return ompi_abi_fortran_mpi_err(ret);
         }
     }
 
+    abi_fortran_info_from_user = stored;
     ompi_mpi_instance_append_finalize(ompi_abi_fortran_finalize);
     already_called = true;
 
